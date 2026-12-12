@@ -1,0 +1,18 @@
+# Name,   Type, SubType, Offset,   Size,     Flags
+# 16 MB flash layout for battery_ino (ESP32-S3).
+# Keep this file ASCII-only and WITHOUT a BOM: gen_esp32part.exe refuses to
+# parse a partition table whose first byte is EF BB BF, and reports
+# "Field 'type' can't be left empty" at line 1.
+#
+# nvs/otadata must stay at their classic offsets, app0/app1 are 3 MB each,
+# and "anim" (~9.9 MB) holds the wallpaper clip (see src/media_store.cpp).
+# anim end = 0x610000 + 0x9F0000 = 0x1000000 (exactly 16 MB).
+#
+# Arduino IDE copies this file into the build folder automatically
+# (platform.txt recipe.hooks.prebuild.3). Tools -> Flash Size must still be
+# set to "16MB (128Mb)", otherwise the link fails or "anim" is not found.
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xe000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x300000,
+app1,     app,  ota_1,   0x310000, 0x300000,
+anim,     data, spiffs,  0x610000, 0x9F0000,
