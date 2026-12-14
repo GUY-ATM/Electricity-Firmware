@@ -10,16 +10,16 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/license-GPL--3.0-2ecc71?style=for-the-badge" alt="GPL-3.0">
-  <a href="https://github.com/GUY-ATM/Electricity-Firmware/releases"><img src="https://img.shields.io/github/v/release/GUY-ATM/Electricity-Firmware?style=for-the-badge&label=%E7%89%88%E6%9C%AC&color=ff6b81" alt="最新版本"></a>
-  <img src="https://img.shields.io/badge/MCU-ESP32--S3-e7352c?style=for-the-badge&logo=espressif" alt="ESP32-S3">
-  <img src="https://img.shields.io/badge/Arduino--ESP32-3.3.12-00979d?style=for-the-badge&logo=arduino" alt="Arduino-ESP32">
-  <img src="https://img.shields.io/badge/LVGL-9.5-2f7fd8?style=for-the-badge" alt="LVGL 9.5">
+  <img src="https://img.shields.io/badge/license-GPL--3.0-2ecc71" alt="GPL-3.0">
+  <a href="https://github.com/GUY-ATM/Electricity-Firmware/releases"><img src="https://img.shields.io/github/v/release/GUY-ATM/Electricity-Firmware?label=%E7%89%88%E6%9C%AC&color=ff6b81" alt="最新版本"></a>
+  <img src="https://img.shields.io/badge/MCU-ESP32--S3-e7352c?logo=espressif&logoColor=white" alt="ESP32-S3">
+  <img src="https://img.shields.io/badge/Arduino--ESP32-3.3.12-00979d?logo=arduino&logoColor=white" alt="Arduino-ESP32">
+  <img src="https://img.shields.io/badge/LVGL-9.5-2f7fd8" alt="LVGL 9.5">
 </p>
 
 <p align="center">
-  <a href="https://github.com/GUY-ATM/Electricity-App"><img src="https://img.shields.io/badge/%F0%9F%93%B1%20%E9%85%8D%E5%A5%97%20App-Electricity--App-4285f4?style=for-the-badge" alt="配套 App"></a>
-  <a href="https://github.com/GUY-ATM/PhoneMusicController"><img src="https://img.shields.io/badge/%F0%9F%96%A5%20%E7%94%B5%E8%84%91%E7%AB%AF-PhoneMusicController-7c5cff?style=for-the-badge" alt="电脑端"></a>
+  <a href="https://github.com/GUY-ATM/Electricity-App"><img src="https://img.shields.io/badge/%F0%9F%93%B1%20%E9%85%8D%E5%A5%97%20App-Electricity--App-4285f4" alt="配套 App"></a>
+  <a href="https://github.com/GUY-ATM/PhoneMusicController"><img src="https://img.shields.io/badge/%F0%9F%96%A5%20%E7%94%B5%E8%84%91%E7%AB%AF-PhoneMusicController-7c5cff" alt="电脑端"></a>
 </p>
 
 > 这是**设备端固件**：真正去宿舍电量接口取数的是这块摆件（江夏版自己连 Wi-Fi、按周期请求），
