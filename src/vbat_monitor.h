@@ -8,8 +8,9 @@
 
 #define VBAT_ADC_PIN            5
 
-#define VBAT_R_TOP_OHM          15000.0f
-#define VBAT_R_BOTTOM_OHM       10000.0f
+/* BAT+ -- R1 (10k) -- GPIO5 -- R7 (15k) -- GND；4.20 V 对应 2.52 V。 */
+#define VBAT_R_TOP_OHM          10000.0f
+#define VBAT_R_BOTTOM_OHM       15000.0f
 
 #define VBAT_INNER              6
 #define VBAT_TRIM               1

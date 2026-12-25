@@ -31,9 +31,19 @@ static uint32_t s_media_resume_hold = 0;
 
 #define DISP_MEDIA_RESUME_HOLD_MS  5000u
 
-static bool s_wall_pinned = false;
-
 #define DISP_MEDIA_IDLE_MS  12000UL
+static bool s_wall_pinned = false;
+static uint32_t s_wall_pin_session = 0;
+
+// 只阻止当前活跃会话抢回壁纸，未开中继时按键不锁下一次中继。
+static void pin_wall_for_current_session(void)
+{
+    s_wall_pin_session = media_relay_session_id();
+    s_wall_pinned = media_relay_phone_alive(DISP_MEDIA_IDLE_MS) && !media_relay_no_content();
+    LOGI("[disp] 按键选择壁纸: session=%lu pin=%d\n",
+         (unsigned long)s_wall_pin_session, (int)s_wall_pinned);
+}
+
 #define DISP_MEDIA_GONE_MS  4000UL
 static uint32_t s_media_gone_since = 0;
 
@@ -283,7 +293,7 @@ bool display_mode_toggle_wall(void)
         (s_mode == DISP_WALL_STATIC || s_mode == DISP_WALL_ANIM)) {
 
         LOGVLN("[disp] 壁纸键：屏幕被临时占用，重试切回原内容");
-        s_wall_pinned = true;
+        pin_wall_for_current_session();
         return display_mode_request(s_mode);
     }
 
@@ -293,7 +303,7 @@ bool display_mode_toggle_wall(void)
         return false;
     }
 
-    s_wall_pinned = true;
+    pin_wall_for_current_session();
     return display_mode_request((c->kind == MEDIA_KIND_ANIM) ? DISP_WALL_ANIM
                                                              : DISP_WALL_STATIC);
 }
@@ -301,9 +311,7 @@ bool display_mode_toggle_wall(void)
 bool display_mode_auto_media(void)
 {
 
-    if (s_ext_active && (s_shown_mode == DISP_MEDIA || s_wall_pinned)) return false;
-
-    if (s_mode != DISP_BATT && s_wall_pinned) return false;
+    if (s_shown_mode == DISP_MEDIA || display_mode_wall_pinned()) return false;
 
     if (s_uploading) return false;
 
@@ -388,6 +396,11 @@ bool display_mode_set_now(disp_mode_t m, char *msg, size_t msg_len)
 
 void display_mode_tick(bool app_sleeping)
 {
+    // 即使停中继时已经在壁纸页，也要释放当前会话的按键锁。
+    if (s_wall_pinned && !display_mode_wall_pinned()) {
+        s_wall_pinned = false;
+        LOGILN("[disp] 中继会话结束，解除壁纸锁定");
+    }
     /* 退场动画结束前暂停 Flash 擦除。 */
 
     media_store_set_erase_paused(s_exit_anim && s_shown_mode == DISP_MEDIA);
@@ -397,7 +410,10 @@ void display_mode_tick(bool app_sleeping)
         s_uploading = up;
         if (up) {
 
-            s_media_resume = (s_shown_mode == DISP_MEDIA);
+            // 旧壁纸的按键锁定不应继承到新上传的壁纸。
+            s_wall_pinned = false;
+            s_media_resume_hold = 0;
+            s_media_resume = (s_shown_mode == DISP_MEDIA && !s_exit_anim);
             if (s_media_resume) {
                 LOGVLN("[disp] 开始接收壁纸数据：媒体页先播退场动画，再回电池界面");
             } else {
@@ -406,6 +422,8 @@ void display_mode_tick(bool app_sleeping)
         } else {
             LOGVLN("[disp] 接收结束，恢复用户选择的模式");
 
+            // 包括上传期间才开始播放的情况，保护随后自动进入的媒体页。
+            s_media_resume_hold = millis() + DISP_MEDIA_RESUME_HOLD_MS;
             if (s_media_resume &&
                 media_view_available() &&
                 media_relay_cover_crc() != 0 &&
@@ -413,7 +431,6 @@ void display_mode_tick(bool app_sleeping)
                 media_relay_phone_alive(DISP_MEDIA_IDLE_MS) &&
                 !media_relay_no_content()) {
                 s_mode = DISP_MEDIA;
-                s_media_resume_hold = millis() + DISP_MEDIA_RESUME_HOLD_MS;
                 LOGVLN("[disp] 上传结束：音乐还在放，回媒体页（重放入场动画）");
             } else if (s_media_resume) {
 
@@ -499,6 +516,11 @@ void display_mode_tick(bool app_sleeping)
         }
     } else {
         media_player_tick(frozen);
+        if (!frozen && s_ext_active && s_shown_mode != DISP_MEDIA && !media_player_active()) {
+            s_mode = DISP_BATT;
+            s_wall_pinned = false;
+            show_batt(true);
+        }
     }
 }
 
@@ -514,7 +536,8 @@ bool display_mode_owns_screen(void)
 
 bool display_mode_wall_pinned(void)
 {
-    return s_wall_pinned;
+    return s_wall_pinned && s_wall_pin_session == media_relay_session_id() &&
+           media_relay_phone_alive(DISP_MEDIA_IDLE_MS) && !media_relay_no_content();
 }
 
 const char *display_mode_tag(void)

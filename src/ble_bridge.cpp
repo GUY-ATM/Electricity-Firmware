@@ -2,6 +2,7 @@
 #include "fw_log.h"
 #include "vbat_monitor.h"
 #include "media_store.h"
+#include "wp_wifi.h"
 #include "media_relay.h"
 #include "display_mode.h"
 #include "ambient_light.h"
@@ -204,7 +205,7 @@ class WpCallbacks : public BLECharacteristicCallbacks {
         uint32_t off = (uint32_t)p[2] | ((uint32_t)p[3] << 8) |
                        ((uint32_t)p[4] << 16) | ((uint32_t)p[5] << 24);
 
-        media_store_upload_chunk(off, p + 6, (uint32_t)(n - 6));
+        if (!wp_wifi_active()) media_store_upload_chunk(off, p + 6, (uint32_t)(n - 6));
     }
 };
 
@@ -238,7 +239,7 @@ static void server_on_disconnected(uint16_t conn_id)
         s_hello_burst  = 0;
     }
 
-    if (media_store_upload_active()) {
+    if (!wp_wifi_active() && media_store_upload_active()) {
         media_store_upload_abort("disconnected");
     }
     media_relay_on_disconnect(conn_id);
@@ -798,7 +799,28 @@ static bool ble_handle_command(const char *action, const char *value, bool has_v
         return true;
     }
 
+    if (strcmp(action, "wp_caps") == 0) {
+        if (msg && msg_len) {
+            if (has_value && atoi(value) == 3)
+                snprintf(msg, msg_len, "vid3:%lu:%u:24:30", (unsigned long)media_store_capacity(), MEDIA_VIDEO_FRAMES);
+            else if (has_value && atoi(value) == 2)
+                snprintf(msg, msg_len, "jpeg2:%lu:%u", (unsigned long)media_store_capacity(), MEDIA_VIDEO_FRAMES);
+            else snprintf(msg, msg_len, "jpeg1");
+        }
+        return true;
+    }
+
+    if (strcmp(action, "wp_ap") == 0) {
+        if (!has_value || !wp_wifi_request(value)) return false;
+        *pending = true;
+        return true;
+    }
+    if (strcmp(action, "wp_close") == 0) {
+        if (has_value) wp_wifi_cancel(value);
+        return true;
+    }
     if (strcmp(action, "wp_begin") == 0) {
+        if (wp_wifi_active() || media_store_upload_active()) return false;
         if (!has_value) {
             if (msg && msg_len) snprintf(msg, msg_len, "need len");
             return false;
@@ -815,6 +837,7 @@ static bool ble_handle_command(const char *action, const char *value, bool has_v
     }
 
     if (strcmp(action, "wp_abort") == 0) {
+        if (wp_wifi_active()) return false;
         media_store_upload_abort("app abort");
         if (msg && msg_len) snprintf(msg, msg_len, "aborted");
         return true;

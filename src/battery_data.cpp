@@ -762,6 +762,16 @@ void battery_data_set_room(int building, int floor, int room)
     portEXIT_CRITICAL(&s_config_lock);
 }
 
+void battery_data_resume_sta(void)
+{
+#if !FW_IS_COMMUNITY
+    if (!g_wifi_begun || g_sleeping || !configured(s_active)) return;
+    g_wifi_up = false;
+    g_last_wifi_retry_ms = g_boot_ms = millis();
+    WiFi.begin(s_active.ssid, s_active.pass);
+#endif
+}
+
 void battery_data_tick(void)
 {
 #if FW_IS_COMMUNITY

@@ -16,7 +16,11 @@
 
 static uint16_t g_conn_phone = CONN_NONE;
 
-static uint32_t g_last_phone_rx_ms = 0;
+static volatile uint32_t g_last_phone_rx_ms = 0;
+static volatile uint32_t g_session_id = 0;
+static bool g_wait_new_state = false; // 仅在手机写回调中访问
+
+uint32_t media_relay_session_id(void) { return g_session_id; }
 static uint16_t g_conn_pc    = CONN_NONE;
 
 static BLECharacteristic *g_ch_cmd    = NULL;
@@ -642,6 +646,13 @@ static void parse_playback(const char *s, size_t len)
     read_int(s, len, "\"flags\"", NULL, &flags);
     g_pb_flags = flags;
     g_pb_valid = true;
+    if (g_wait_new_state) {
+        g_relay_off = false;
+        g_wait_new_state = false;
+        g_last_phone_rx_ms = millis();
+        LOGI("[mrelay] 中继恢复 session=%lu st=%d flags=%d crc=%08lX\n",
+             (unsigned long)g_session_id, st, flags, (unsigned long)g_cov_crc_ok);
+    }
 }
 
 class MediaCmdCallbacks : public BLECharacteristicCallbacks {
@@ -719,9 +730,9 @@ public:
 
         if (conn != CONN_NONE) g_conn_phone = conn;
 
-        g_last_phone_rx_ms = millis();
-
-        if (p[0] != MEDIA_OP_RELAY_OFF) g_relay_off = false;
+        // 停止后迟到的封面/文字分片不能恢复在线，等待有效状态帧。
+        if (p[0] != MEDIA_OP_RELAY_OFF && !g_wait_new_state)
+            g_last_phone_rx_ms = millis();
 
         if (p[0] == '{') {
             state_on_frame(p, n);
@@ -755,9 +766,13 @@ public:
         }
         case MEDIA_OP_RELAY_OFF:
 
-            g_relay_off    = true;
+            g_wait_new_state = true;
+            g_last_phone_rx_ms = 0;
+            g_pb_st = 0;
+            ++g_session_id;
             g_relay_off_ms = millis();
-            LOGVLN("[mrelay] App 主动停止中继（0x83），等 display_mode 退页");
+            g_relay_off = true;
+            LOGI("[mrelay] 中继停止 0x83 session=%lu\n", (unsigned long)g_session_id);
             break;
         default:
 
@@ -872,6 +887,7 @@ void media_relay_on_disconnect(uint16_t conn_id)
         g_conn_phone = CONN_NONE;
 
         g_last_phone_rx_ms = 0;
+        ++g_session_id; // 手机断链也是会话边界，不能继承旧壁纸锁。
 
         g_relay_off = false;
 

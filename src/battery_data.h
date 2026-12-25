@@ -47,6 +47,7 @@ typedef void (*battery_data_cb_t)(const battery_data_t *data);
 void battery_data_init(battery_data_cb_t cb);
 
 void battery_data_tick(void);
+void battery_data_resume_sta(void);
 
 bool battery_data_fetch_now(void);
 

@@ -83,7 +83,14 @@ static int sample_battery_mv(void)
 
     const int pin_mv = v[VBAT_BURSTS / 2];
     const float ratio = (VBAT_R_TOP_OHM + VBAT_R_BOTTOM_OHM) / VBAT_R_BOTTOM_OHM;
-    return (int)((float)pin_mv * ratio + 0.5f);
+    const int battery_mv = (int)((float)pin_mv * ratio + 0.5f);
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        LOGI("[vbat] GPIO%d 分压中点 %d mV -> 电池 %d mV\n",
+             (int)VBAT_ADC_PIN, pin_mv, battery_mv);
+    }
+    return battery_mv;
 }
 
 static int s_hist[VBAT_HIST_N];

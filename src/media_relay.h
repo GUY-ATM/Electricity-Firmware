@@ -77,6 +77,8 @@ bool media_relay_playback(int *st, int *pos, int *dur, int *vol);
 bool media_relay_progress(int *pos_ms, int *dur_ms, uint32_t *rx_ms);
 
 bool media_relay_phone_alive(uint32_t timeout_ms);
+/* 即使停止和重开落在同一轮主循环内，也能识别会话边界。 */
+uint32_t media_relay_session_id(void);
 
 bool media_relay_any_link(void);
 

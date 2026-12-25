@@ -8,6 +8,7 @@ static const esp_partition_t *s_part = NULL;
 static uint32_t s_part_size = 0;
 
 static uint32_t s_capacity = 0;
+uint32_t media_store_capacity(void) { return s_capacity; }
 
 static media_clip_t s_clip;
 
@@ -156,13 +157,43 @@ static bool parse_wpak(media_clip_t *out, bool verify_crc)
         LOGE("[media] 尺寸 %ux%u 与屏幕不符\n", (unsigned)w, (unsigned)h);
         return false;
     }
-    if (format < MEDIA_FMT_I4 || format > MEDIA_FMT_RGB565) {
+    if (format < MEDIA_FMT_I4 || format > MEDIA_FMT_RAW565) {
         LOGV("[media] 未知格式码 %u\n", (unsigned)format);
         return false;
     }
-    if (frames == 0 || frames > 512) {
+    if (frames == 0 || frames > (format == MEDIA_FMT_JPEG ? MEDIA_VIDEO_FRAMES : 512u)) {
         LOGV("[media] 帧数 %u 不合理\n", (unsigned)frames);
         return false;
+    }
+    if (plen > s_capacity - MEDIA_WPAK_HEADER || (verify_crc && total != s_up_total)) return false;
+    if (format == MEDIA_FMT_RAW565) {
+        const uint32_t stride = 172u*320u*2u;
+        const uint32_t table = frames*4u;
+        if (kind != MEDIA_KIND_ANIM || fps < 1 || fps > 30 || plen != table + frames*stride ||
+            table > sizeof(s_crc_buf) || esp_partition_read(s_part, MEDIA_HEADER_SECTOR + MEDIA_WPAK_HEADER,
+                                                            s_crc_buf, table) != ESP_OK) return false;
+        for (uint32_t i=0; i<frames; ++i)
+            if (rd_u32(s_crc_buf+i*4u) != table+i*stride) return false;
+    }
+    if (format == MEDIA_FMT_JPEG) {
+        const uint32_t table = frames * 4u;
+        if (kind != MEDIA_KIND_ANIM || fps < 1 || fps > 24 || plen <= table) return false;
+        // The 8 KiB index can span two CRC buffer reads. Carry the previous offset across blocks.
+        uint32_t prev = 0;
+        for (uint32_t pos = 0; pos < table; ) {
+            uint32_t n = table - pos;
+            if (n > sizeof(s_crc_buf)) n = sizeof(s_crc_buf);
+            if (esp_partition_read(s_part, MEDIA_HEADER_SECTOR + MEDIA_WPAK_HEADER + pos,
+                                   s_crc_buf, n) != ESP_OK) return false;
+            for (uint32_t j = 0; j < n; j += 4) {
+                const uint32_t cur = rd_u32(s_crc_buf+j);
+                if (cur >= plen || (pos+j == 0 ? cur != table :
+                    (cur <= prev || cur-prev < 4 || cur-prev > 65536u))) return false;
+                prev = cur;
+            }
+            pos += n;
+        }
+        if (plen-prev < 4 || plen-prev > 65536u) return false;
     }
     if (total > s_capacity) {
         LOGV("[media] 数据 %lu 字节超出分区容量 %lu\n",
@@ -264,6 +295,26 @@ const media_clip_t *media_store_clip(void)
     return &s_clip;
 }
 
+static esp_partition_mmap_handle_t s_map_handle;
+static const void *s_map_base = nullptr;
+const uint8_t *media_store_map_raw(void)
+{
+    if (!s_part || !s_clip.valid || s_clip.format != MEDIA_FMT_RAW565 ||
+        s_up != UP_IDLE || !s_clip.total || s_clip.total > s_capacity) return nullptr;
+    if (!s_map_base) {
+        const void *base = nullptr;
+        if (esp_partition_mmap(s_part, MEDIA_HEADER_SECTOR, s_clip.total,
+                               ESP_PARTITION_MMAP_DATA, &base, &s_map_handle) != ESP_OK) return nullptr;
+        s_map_base = base;
+    }
+    return static_cast<const uint8_t *>(s_map_base);
+}
+void media_store_unmap_raw(void)
+{
+    if (s_map_base) esp_partition_munmap(s_map_handle);
+    s_map_base = nullptr;
+}
+
 bool media_store_read(uint32_t rel, void *dst, uint32_t len)
 {
     if (s_part == NULL || !s_clip.valid) return false;
@@ -276,7 +327,9 @@ void media_store_set_event_cb(media_event_cb_t cb)
     s_event_cb = cb;
 }
 
-bool media_store_upload_begin(uint32_t total_len, char *msg, size_t msg_len)
+static bool s_wifi_upload = false;
+
+bool media_store_upload_begin(uint32_t total_len, char *msg, size_t msg_len, bool wifi)
 {
     if (s_part == NULL) {
         if (msg && msg_len) snprintf(msg, msg_len, "no partition");
@@ -298,6 +351,7 @@ bool media_store_upload_begin(uint32_t total_len, char *msg, size_t msg_len)
         return false;
     }
 
+    s_wifi_upload = wifi;
     s_up          = UP_RX;
     s_up_total    = total_len;
     s_up_got      = 0;
@@ -313,7 +367,9 @@ bool media_store_upload_begin(uint32_t total_len, char *msg, size_t msg_len)
 void media_store_upload_abort(const char *why)
 {
     if (s_up == UP_IDLE) return;
-    LOGV("[media] 上传中止: %s\n", why ? why : "");
+    LOGI("[media] 上传中止: %s written=%lu/%lu erased=%lu idle=%lu ms\n", why ? why : "",
+         (unsigned long)s_up_got, (unsigned long)s_up_total, (unsigned long)s_up_erased,
+         (unsigned long)(millis()-s_up_last_ms));
     s_up = UP_IDLE;
     s_up_got = 0;
 
@@ -355,21 +411,44 @@ uint32_t media_store_upload_total(void)  { return s_up_total; }
 
 void media_store_set_erase_paused(bool paused) { s_erase_paused = paused; }
 
+int media_store_write_page(const uint8_t *data, uint32_t len)
+{
+    if (s_up != UP_RX || !s_part || !len || len > 4096 || len > s_up_total - s_up_got) return -1;
+    if (!s_wifi_upload) return -1;
+    if (s_erase_paused) return 0;
+    // Erase on demand. The first 4 KiB sector is metadata, not payload.
+    if (s_up_got + len > s_up_erased) {
+        const uint32_t off = MEDIA_HEADER_SECTOR + s_up_erased;
+        const uint32_t block = 64u * 1024u;
+        const uint32_t n = (off % block == 0 && s_up_total - s_up_erased >= block) ? block : 4096u;
+        if (s_up_erased + n > s_capacity || esp_partition_erase_range(s_part, off, n) != ESP_OK) {
+            LOGELN("[media] wifi erase failed");
+            return -1;
+        }
+        s_up_erased += n;
+    }
+    if (esp_partition_write(s_part, MEDIA_HEADER_SECTOR + s_up_got, data, len) != ESP_OK) return -1;
+    s_up_got += len;
+    s_up_last_ms = millis();
+    return 1;
+}
+
 void media_store_tick(void)
 {
     if (s_up == UP_IDLE || s_part == NULL) return;
 
-    if (s_up == UP_RX && (uint32_t)(millis() - s_up_last_ms) > UP_TIMEOUT_MS) {
+    // Wi-Fi tracks partial TCP reads and owns its own inactivity deadline.
+    if (!s_wifi_upload && s_up == UP_RX && (uint32_t)(millis() - s_up_last_ms) > UP_TIMEOUT_MS) {
         media_store_upload_abort("timeout");
         return;
     }
 
-    if (s_up == UP_RX && (uint32_t)(millis() - s_up_emit_ms) >= UP_EMIT_INTERVAL_MS) {
+    if (!s_wifi_upload && s_up == UP_RX && (uint32_t)(millis() - s_up_emit_ms) >= UP_EMIT_INTERVAL_MS) {
         s_up_emit_ms = millis();
         emit("rx", "");
     }
 
-    if (s_up == UP_RX && !s_erase_paused) {
+    if (!s_wifi_upload && s_up == UP_RX && !s_erase_paused) {
         uint32_t target = s_up_got + ERASE_LOOKAHEAD;
         if (target > s_up_total) target = s_up_total;
 

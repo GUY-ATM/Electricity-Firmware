@@ -4,10 +4,10 @@
 /* 固件版本与串口 */
 /* 1 = 江夏版，0 = 社区版；仍允许编译参数覆盖。 */
 #ifndef FW_EDITION
-#define FW_EDITION                   0
+#define FW_EDITION 0
 #endif
 /* 串口日志：true = 详细；false = 精简（关闭详细日志，保留常规信息和错误）。 */
-#define FW_LOG_VERBOSE               true
+#define FW_LOG_VERBOSE false
 #define FW_SERIAL_BAUD               115200
 
 /* 江夏版：Wi-Fi 与房间仅由 App 通过 BLE 配置，固件不内置默认值。 */
@@ -54,7 +54,7 @@
 #define AMB_FLOW_MS_DEF              3700
 /* 色相摆幅（0–40°）。 */
 #define AMB_HUE_DEG_DEF              12
-#define AMB_DEBUG                    1
+#define AMB_DEBUG 0
 
 /* 媒体页显示（转速：度/秒；时间：毫秒） */
 #define MV_ROT_DPS                   20
